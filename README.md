@@ -1,33 +1,11 @@
 # GPU Telemetry Pipeline with Custom Message Queue
 
-[![Go Version](https://img.shields.io/badge/Go-1.19+-00ADD8?style=flat&logo=go)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go)](https://golang.org)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A distributed GPU telemetry streaming system with a custom in-memory message queue, built for Kubernetes deployment. The system processes NVIDIA GPU metrics from CSV files and provides a REST API for querying telemetry data.
 
 ## 🏗️ Architecture
-
-```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│  Streamer 1 │────▶│             │────▶│ Collector 1 │
-└─────────────┘     │             │     └─────────────┘
-                    │   Custom    │              │
-┌─────────────┐     │   Message   │     ┌─────────────┐
-│  Streamer 2 │────▶│    Queue    │────▶│ Collector 2 │
-└─────────────┘     │   (gRPC)    │     └─────────────┘
-                    │             │              │
-┌─────────────┐     │             │              ▼
-│  Streamer N │────▶│             │     ┌──────────────────┐
-└─────────────┘     └─────────────┘     │   PostgreSQL     │
-                                         │  (TimescaleDB)   │
-                                         └──────────────────┘
-                                                  │ 
-                                                  ▼
-                                         ┌──────────────────┐
-                                         │   API Gateway    │
-                                         │   (REST API)     │
-                                         └──────────────────┘
-```
 
 ```mermaid
 flowchart TD
