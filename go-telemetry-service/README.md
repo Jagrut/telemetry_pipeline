@@ -72,7 +72,6 @@ flowchart TD
 - ✅ Environment-based configuration
 - ✅ Graceful shutdown handling
 - ✅ Structured logging
-- ✅ Security best practices
 
 ## 📋 Prerequisites
 
@@ -313,9 +312,6 @@ make helm-scale-streamer REPLICAS=5
 
 # Scale collectors to insert data faster
 make collector-force-replicas REPLICAS=8
-
-# Apply stress test configuration (5 streamers, 3-10 collectors, 100 batch size)
-make helm-stress-test
 
 # Monitor scaling
 kubectl get pods -n telemetry -w
