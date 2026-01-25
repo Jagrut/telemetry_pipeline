@@ -1,0 +1,59 @@
+# values-patroni.yaml
+# Production-grade HA configuration using Patroni
+#
+# Usage:
+#   helm install telemetry-pipeline ./deployments/helm/telemetry-pipeline -f values-patroni.yaml
+#   OR
+#   helm upgrade telemetry-pipeline ./deployments/helm/telemetry-pipeline -f values-patroni.yaml
+
+# Override timescaledb settings for Patroni
+timescaledb:
+  enabled: true
+  replicas: 3  # 1 primary + 2 standbys (minimum for quorum)
+  
+  # Use Patroni for production-grade HA
+  patroni:
+    enabled: true
+  
+  # Disable custom failover (Patroni handles this)
+  failover:
+    enabled: false
+  
+  # Strong passwords for production
+  auth:
+    username: telemetry
+    password: telemetry_secure_p@ssw0rd
+    database: telemetry
+    replicationUsername: replicator
+    replicationPassword: repl_secure_p@ssw0rd
+  
+  # Production resource limits
+  resources:
+    limits:
+      cpu: "2"
+      memory: 2Gi
+    requests:
+      cpu: 500m
+      memory: 1Gi
+  
+  # Larger storage for production
+  persistence:
+    size: 50Gi
+
+# Scale other services for production
+streamer:
+  replicas: 3
+  config:
+    processInterval: "5m"  # Production interval
+
+collector:
+  replicas: 3
+  config:
+    batchSize: 50  # Larger batches for efficiency
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+
+api:
+  replicas: 2

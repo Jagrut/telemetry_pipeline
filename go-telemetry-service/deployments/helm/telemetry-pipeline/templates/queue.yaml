@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.queue.name }}
+  labels:
+    app: {{ .Values.queue.name }}
+spec:
+  type: {{ .Values.queue.service.type }}
+  ports:
+    - port: {{ .Values.queue.service.port }}
+      targetPort: 50051
+      protocol: TCP
+      name: grpc
+  selector:
+    app: {{ .Values.queue.name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.queue.name }}
+  labels:
+    app: {{ .Values.queue.name }}
+spec:
+  replicas: {{ .Values.queue.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Values.queue.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.queue.name }}
+    spec:
+      containers:
+      - name: queue
+        image: "{{ .Values.queue.image.repository }}:{{ .Values.queue.image.tag }}"
+        imagePullPolicy: {{ .Values.queue.image.pullPolicy }}
+        ports:
+        - containerPort: 50051
+          name: grpc
+        env:
+        - name: QUEUE_ADDR
+          value: ":50051"
+        - name: CSV_FILE_PATH
+          value: "/data/dcgm_metrics.csv"
+        - name: ACK_TIMEOUT
+          value: "{{ .Values.queue.config.ackTimeout }}"
+        - name: MAX_RETRIES
+          value: "{{ .Values.queue.config.maxRetries }}"
+        resources:
+          {{- toYaml .Values.queue.resources | nindent 10 }}

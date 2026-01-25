@@ -1,0 +1,173 @@
+{{- if .Values.timescaledb.enabled }}
+{{- if .Values.timescaledb.patroni.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-timescaledb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    cluster-name: {{ .Release.Name }}-cluster
+spec:
+  serviceName: {{ .Release.Name }}-timescaledb-headless
+  replicas: {{ .Values.timescaledb.replicas }}
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app: timescaledb
+      release: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: timescaledb
+        release: {{ .Release.Name }}
+        cluster-name: {{ .Release.Name }}-cluster
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/patroni-config.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}-patroni-sa
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: timescaledb
+                    release: {{ .Release.Name }}
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: timescaledb
+          # Spilo image includes Patroni + PostgreSQL + TimescaleDB
+          image: "ghcr.io/zalando/spilo-17:4.0-p3"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+              name: postgresql
+            - containerPort: 8008
+              name: patroni
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: PGPASSWORD_SUPERUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-timescaledb-secret
+                  key: POSTGRES_PASSWORD
+            - name: PGPASSWORD_STANDBY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-timescaledb-secret
+                  key: REPLICATION_PASSWORD
+            # Use postgres as superuser (Spilo requirement)
+            - name: PGUSER_SUPERUSER
+              value: postgres
+            - name: PGUSER_STANDBY
+              value: {{ .Values.timescaledb.auth.replicationUsername }}
+            # Patroni/Spilo configuration via environment variables
+            - name: SCOPE
+              value: {{ .Release.Name }}-cluster
+            - name: PGROOT
+              value: /home/postgres/pgdata/pgroot
+            - name: PGDATA
+              value: /home/postgres/pgdata/pgroot/data
+            - name: PGLOG
+              value: /home/postgres/pgdata/pgroot/pg_log
+            # CRITICAL: Use Kubernetes API as DCS instead of local etcd
+            - name: DCS_ENABLE_KUBERNETES_API
+              value: "true"
+            - name: KUBERNETES_SCOPE_LABEL
+              value: cluster-name
+            - name: KUBERNETES_ROLE_LABEL
+              value: role
+            - name: KUBERNETES_LABELS
+              value: '{"app": "timescaledb", "release": "{{ .Release.Name }}"}'
+            - name: KUBERNETES_USE_CONFIGMAPS
+              value: "true"
+            # Disable local etcd
+            - name: ETCD_HOST
+              value: ""
+            - name: SPILO_CONFIGURATION
+              value: |
+                bootstrap:
+                  dcs:
+                    ttl: 30
+                    loop_wait: 10
+                    retry_timeout: 10
+                    maximum_lag_on_failover: 1048576
+                    postgresql:
+                      use_pg_rewind: true
+                      use_slots: true
+                      parameters:
+                        wal_level: replica
+                        hot_standby: "on"
+                        max_connections: 200
+                        max_wal_senders: 10
+                        max_replication_slots: 10
+                        wal_keep_size: 1GB
+                        hot_standby_feedback: "on"
+                        wal_log_hints: "on"
+                        shared_preload_libraries: timescaledb
+                        timescaledb.telemetry_level: 'off'
+                  initdb:
+                    - encoding: UTF8
+                    - data-checksums
+                postgresql:
+                  pg_hba:
+                    - local all all trust
+                    - host replication {{ .Values.timescaledb.auth.replicationUsername }} 0.0.0.0/0 md5
+                    - host all all 0.0.0.0/0 md5
+            # Script to run after bootstrap to setup TimescaleDB
+            - name: POST_INIT
+              value: /post-init/post-init.sh
+          volumeMounts:
+            - name: data
+              mountPath: /home/postgres/pgdata
+            - name: post-init-scripts
+              mountPath: /post-init
+          resources:
+            {{- toYaml .Values.timescaledb.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /readiness
+              port: 8008
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /liveness
+              port: 8008
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: post-init-scripts
+          configMap:
+            name: {{ .Release.Name }}-patroni-post-init
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ .Values.timescaledb.persistence.size }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,94 @@
+{{- if .Values.timescaledb.enabled }}
+{{- if .Values.timescaledb.patroni.enabled }}
+---
+# Headless service for StatefulSet DNS
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 5432
+      targetPort: postgresql
+      name: postgresql
+    - port: 8008
+      targetPort: patroni
+      name: patroni
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+---
+# Primary (read-write) service - routes to the master
+# Spilo/Patroni sets role=master label on the leader pod
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    cluster-name: {{ .Release.Name }}-cluster
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: postgresql
+      name: postgresql
+    - port: 8008
+      targetPort: patroni
+      name: patroni
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    role: master
+---
+# Read replica service - routes to all replicas
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb-read
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: postgresql
+      name: postgresql
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    role: replica
+---
+# All instances service (for monitoring)
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb-all
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: postgresql
+      name: postgresql
+    - port: 8008
+      targetPort: patroni
+      name: patroni
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+{{- end }}
+{{- end }}

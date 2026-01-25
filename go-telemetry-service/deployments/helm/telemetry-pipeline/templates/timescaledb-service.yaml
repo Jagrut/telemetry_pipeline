@@ -1,0 +1,68 @@
+{{- if .Values.timescaledb.enabled }}
+{{- if not .Values.timescaledb.patroni.enabled }}
+# Primary service - routes only to pod-0 (the primary/master)
+# NOTE: This is for the custom failover. Patroni has its own services.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    role: primary
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP
+      name: postgresql
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    statefulset.kubernetes.io/pod-name: {{ .Release.Name }}-timescaledb-0
+---
+# Read-replica service - routes to all pods (for read scaling)
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb-read
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+    role: replica
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP
+      name: postgresql
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+---
+# Headless service for StatefulSet DNS
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-timescaledb-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP
+      name: postgresql
+  selector:
+    app: timescaledb
+    release: {{ .Release.Name }}
+{{- end }}
+{{- end }}

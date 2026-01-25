@@ -1,0 +1,56 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: telemetry-cluster
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+    # Configure kubelet for cgroup v2 with systemd driver
+    - |
+      kind: KubeletConfiguration
+      cgroupDriver: systemd
+    - |
+      kind: InitConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          node-labels: "ingress-ready=true"
+          cgroup-driver: "systemd"
+    extraPortMappings:
+    - containerPort: 30080
+      hostPort: 8080
+      protocol: TCP
+    - containerPort: 30051
+      hostPort: 50051
+      protocol: TCP
+  - role: worker
+    kubeadmConfigPatches:
+    - |
+      kind: KubeletConfiguration
+      cgroupDriver: systemd
+    - |
+      kind: JoinConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          cgroup-driver: "systemd"
+  - role: worker
+    kubeadmConfigPatches:
+    - |
+      kind: KubeletConfiguration
+      cgroupDriver: systemd
+    - |
+      kind: JoinConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          cgroup-driver: "systemd"
+  - role: worker
+    kubeadmConfigPatches:
+    - |
+      kind: KubeletConfiguration
+      cgroupDriver: systemd
+    - |
+      kind: JoinConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          cgroup-driver: "systemd"
+networking:
+  apiServerAddress: "127.0.0.1"
+  apiServerPort: 6443

@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.collector.name }}
+  labels:
+    app: {{ .Values.collector.name }}
+spec:
+  replicas: {{ .Values.collector.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Values.collector.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.collector.name }}
+    spec:
+      # Soft anti-affinity: prefer different nodes, but not required
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - {{ .Values.collector.name }}
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+      - name: wait-for-timescaledb
+        image: busybox:1.36
+        command: ['sh', '-c', 'until nc -z {{ .Release.Name }}-timescaledb 5432; do echo "Waiting for TimescaleDB..."; sleep 2; done; echo "TimescaleDB is ready!"']
+      - name: wait-for-queue
+        image: busybox:1.36
+        command: ['sh', '-c', 'until nc -z {{ .Values.queue.name }} {{ .Values.queue.service.port }}; do echo "Waiting for Queue..."; sleep 2; done; echo "Queue is ready!"']
+      containers:
+      - name: collector
+        image: "{{ .Values.collector.image.repository }}:{{ .Values.collector.image.tag }}"
+        imagePullPolicy: {{ .Values.collector.image.pullPolicy }}
+        env:
+        - name: QUEUE_ADDR
+          value: "{{ .Values.queue.name }}:{{ .Values.queue.service.port }}"
+        - name: DATABASE_URL
+          value: "postgres://{{ .Values.timescaledb.auth.username }}:{{ .Values.timescaledb.auth.password }}@{{ .Release.Name }}-timescaledb:5432/{{ .Values.timescaledb.auth.database }}?sslmode=disable"
+        - name: BATCH_SIZE
+          value: "{{ .Values.collector.config.batchSize }}"
+        - name: COMPONENT_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          {{- toYaml .Values.collector.resources | nindent 10 }}
+---
+{{- if .Values.collector.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Values.collector.name }}-hpa
+  labels:
+    app: {{ .Values.collector.name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Values.collector.name }}
+  minReplicas: {{ .Values.collector.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.collector.autoscaling.maxReplicas }}
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: {{ .Values.collector.autoscaling.targetCPUUtilizationPercentage }}
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: {{ .Values.collector.autoscaling.targetMemoryUtilizationPercentage }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 15
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 15
+      - type: Pods
+        value: 2
+        periodSeconds: 15
+      selectPolicy: Max
+{{- end }}

@@ -1,0 +1,15 @@
+apiVersion: v2
+name: telemetry-pipeline
+description: GPU Telemetry Pipeline with Custom Message Queue
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - telemetry
+  - gpu
+  - nvidia
+  - timescaledb
+maintainers:
+  - name: Telemetry Team
+    email: team@example.com
+# Custom TimescaleDB deployment - no external dependencies

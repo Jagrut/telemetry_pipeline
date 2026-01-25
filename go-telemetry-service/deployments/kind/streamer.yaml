@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-streamer
+  labels:
+    app: telemetry-streamer
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: telemetry-streamer
+  template:
+    metadata:
+      labels:
+        app: telemetry-streamer
+    spec:
+      containers:
+      - name: streamer
+        image: telemetry-streamer:latest
+        imagePullPolicy: Never
+        env:
+        - name: QUEUE_ADDR
+          value: "telemetry-queue:50051"
+        - name: CSV_FILE_PATH
+          value: "/data/dcgm_metrics.csv"
+        - name: PROCESS_INTERVAL
+          value: "5s"
+        - name: COMPONENT_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          limits:
+            cpu: 200m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi

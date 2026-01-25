@@ -1,0 +1,131 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg17
+    container_name: telemetry-postgres
+    environment:
+      POSTGRES_USER: telemetry
+      POSTGRES_PASSWORD: telemetry
+      POSTGRES_DB: telemetry
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U telemetry"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - telemetry-network
+
+  queue:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.queue
+    container_name: telemetry-queue
+    environment:
+      QUEUE_ADDR: ":50051"
+      CSV_FILE_PATH: "/data/dcgm_metrics.csv"
+      ACK_TIMEOUT: "30s"
+      MAX_RETRIES: "3"
+    ports:
+      - "50051:50051"
+    networks:
+      - telemetry-network
+    restart: unless-stopped
+
+  streamer-1:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.streamer
+    container_name: telemetry-streamer-1
+    environment:
+      QUEUE_ADDR: "queue:50051"
+      CSV_FILE_PATH: "/data/dcgm_metrics.csv"
+      PROCESS_INTERVAL: "5s"
+      COMPONENT_ID: "streamer-1"
+    depends_on:
+      - queue
+    networks:
+      - telemetry-network
+    restart: unless-stopped
+
+  streamer-2:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.streamer
+    container_name: telemetry-streamer-2
+    environment:
+      QUEUE_ADDR: "queue:50051"
+      CSV_FILE_PATH: "/data/dcgm_metrics.csv"
+      PROCESS_INTERVAL: "5s"
+      COMPONENT_ID: "streamer-2"
+    depends_on:
+      - queue
+    networks:
+      - telemetry-network
+    restart: unless-stopped
+
+  collector-1:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.collector
+    container_name: telemetry-collector-1
+    environment:
+      QUEUE_ADDR: "queue:50051"
+      DATABASE_URL: "postgres://telemetry:telemetry@postgres:5432/telemetry?sslmode=disable"
+      BATCH_SIZE: "10"
+      COMPONENT_ID: "collector-1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      queue:
+        condition: service_started
+    networks:
+      - telemetry-network
+    restart: unless-stopped
+
+  collector-2:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.collector
+    container_name: telemetry-collector-2
+    environment:
+      QUEUE_ADDR: "queue:50051"
+      DATABASE_URL: "postgres://telemetry:telemetry@postgres:5432/telemetry?sslmode=disable"
+      BATCH_SIZE: "10"
+      COMPONENT_ID: "collector-2"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      queue:
+        condition: service_started
+    networks:
+      - telemetry-network
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.api
+    container_name: telemetry-api
+    environment:
+      API_ADDR: ":8080"
+      DATABASE_URL: "postgres://telemetry:telemetry@postgres:5432/telemetry?sslmode=disable"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - telemetry-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  telemetry-network:
+    driver: bridge

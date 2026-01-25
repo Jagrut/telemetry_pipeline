@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package queue;
+
+option go_package = "github.com/telemetry/service/pkg/proto";
+
+// Message Queue Service
+service MessageQueue {
+  // Publish a telemetry message to the queue
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  
+  // Consume a telemetry message from the queue
+  rpc Consume(ConsumeRequest) returns (ConsumeResponse);
+  
+  // Acknowledge message processing
+  rpc Acknowledge(AckRequest) returns (AckResponse);
+  
+  // Request next available row from CSV
+  rpc GetNextRow(GetNextRowRequest) returns (GetNextRowResponse);
+  
+  // Health check
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+message TelemetryMessage {
+  string id = 1;
+  string datatimestamp = 2;
+  string metric_name = 3;
+  string gpu_id = 4;
+  string device = 5;
+  string uuid = 6;
+  string model_name = 7;
+  string hostname = 8;
+  string container = 9;
+  string pod = 10;
+  string namespace = 11;
+  string value = 12;
+  string labels_raw = 13;
+  int64 processed_at = 14;
+}
+
+message PublishRequest {
+  TelemetryMessage message = 1;
+}
+
+message PublishResponse {
+  bool success = 1;
+  string error = 2;
+}
+
+message ConsumeRequest {
+  string consumer_id = 1;
+  int32 batch_size = 2;
+}
+
+message ConsumeResponse {
+  repeated TelemetryMessage messages = 1;
+  bool success = 2;
+  string error = 3;
+}
+
+message AckRequest {
+  string consumer_id = 1;
+  repeated string message_ids = 2;
+}
+
+message AckResponse {
+  bool success = 1;
+  string error = 2;
+}
+
+message GetNextRowRequest {
+  string streamer_id = 1;
+}
+
+message GetNextRowResponse {
+  int64 row_number = 1;
+  bool has_more = 2;
+  string error = 3;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  bool healthy = 1;
+  int64 queue_size = 2;
+  int64 pending_acks = 3;
+  int64 total_rows = 4;
+  int64 processed_rows = 5;
+  int64 total_dropped = 6;  // Messages dropped after max retries (default: 3)
+}

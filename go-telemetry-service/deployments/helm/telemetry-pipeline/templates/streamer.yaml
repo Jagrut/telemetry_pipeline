@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.streamer.name }}
+  labels:
+    app: {{ .Values.streamer.name }}
+spec:
+  replicas: {{ .Values.streamer.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Values.streamer.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.streamer.name }}
+    spec:
+      # Soft anti-affinity: prefer different nodes, but not required
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - {{ .Values.streamer.name }}
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: streamer
+        image: "{{ .Values.streamer.image.repository }}:{{ .Values.streamer.image.tag }}"
+        imagePullPolicy: {{ .Values.streamer.image.pullPolicy }}
+        env:
+        - name: QUEUE_ADDR
+          value: "{{ .Values.queue.name }}:{{ .Values.queue.service.port }}"
+        - name: CSV_FILE_PATH
+          value: "/data/dcgm_metrics.csv"
+        - name: PROCESS_INTERVAL
+          value: "{{ .Values.streamer.config.processInterval }}"
+        - name: COMPONENT_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          {{- toYaml .Values.streamer.resources | nindent 10 }}

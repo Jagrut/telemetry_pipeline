@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-collector
+  labels:
+    app: telemetry-collector
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: telemetry-collector
+  template:
+    metadata:
+      labels:
+        app: telemetry-collector
+    spec:
+      containers:
+      - name: collector
+        image: telemetry-collector:latest
+        imagePullPolicy: Never
+        env:
+        - name: QUEUE_ADDR
+          value: "telemetry-queue:50051"
+        - name: DATABASE_URL
+          value: "postgres://telemetry:telemetry@postgresql:5432/telemetry?sslmode=disable"
+        - name: BATCH_SIZE
+          value: "10"
+        - name: COMPONENT_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          limits:
+            cpu: 300m
+            memory: 512Mi
+          requests:
+            cpu: 150m
+            memory: 256Mi

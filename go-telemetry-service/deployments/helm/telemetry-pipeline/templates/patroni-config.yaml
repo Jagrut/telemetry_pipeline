@@ -1,0 +1,139 @@
+{{- if .Values.timescaledb.enabled }}
+{{- if .Values.timescaledb.patroni.enabled }}
+---
+# Post-init script ConfigMap for TimescaleDB setup
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-patroni-post-init
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+data:
+  post-init.sh: |
+    #!/bin/bash
+    set -e
+    echo "Running post-init script for telemetry database setup..."
+    
+    # Wait for postgres to be fully ready
+    until psql -U postgres -c "SELECT 1" > /dev/null 2>&1; do
+      echo "Waiting for PostgreSQL to be ready..."
+      sleep 2
+    done
+    
+    # Create telemetry user if not exists
+    psql -U postgres -tc "SELECT 1 FROM pg_roles WHERE rolname = '{{ .Values.timescaledb.auth.username }}'" | grep -q 1 || \
+      psql -U postgres -c "CREATE USER {{ .Values.timescaledb.auth.username }} WITH PASSWORD '{{ .Values.timescaledb.auth.password }}' CREATEDB;"
+    
+    # Create telemetry database if not exists
+    psql -U postgres -tc "SELECT 1 FROM pg_database WHERE datname = '{{ .Values.timescaledb.auth.database }}'" | grep -q 1 || \
+      psql -U postgres -c "CREATE DATABASE {{ .Values.timescaledb.auth.database }} OWNER {{ .Values.timescaledb.auth.username }};"
+    
+    # Enable TimescaleDB extension
+    psql -U postgres -d {{ .Values.timescaledb.auth.database }} -c "CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;"
+    
+    # Grant all privileges to telemetry user
+    psql -U postgres -d {{ .Values.timescaledb.auth.database }} -c "GRANT ALL PRIVILEGES ON DATABASE {{ .Values.timescaledb.auth.database }} TO {{ .Values.timescaledb.auth.username }};"
+    psql -U postgres -d {{ .Values.timescaledb.auth.database }} -c "GRANT ALL ON SCHEMA public TO {{ .Values.timescaledb.auth.username }};"
+    
+    # Create telemetry table and hypertable
+    psql -U postgres -d {{ .Values.timescaledb.auth.database }} -c "
+    CREATE TABLE IF NOT EXISTS telemetry (
+        id TEXT PRIMARY KEY,
+        data_timestamp TIMESTAMPTZ NOT NULL,
+        metric_name TEXT NOT NULL,
+        gpu_id TEXT,
+        device TEXT,
+        uuid TEXT,
+        model_name TEXT,
+        hostname TEXT,
+        container TEXT,
+        pod TEXT,
+        namespace TEXT,
+        value TEXT,
+        labels_raw TEXT,
+        processed_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    ALTER TABLE telemetry OWNER TO {{ .Values.timescaledb.auth.username }};
+    "
+    
+    # Convert to hypertable if not already
+    psql -U postgres -d {{ .Values.timescaledb.auth.database }} -c "
+    SELECT create_hypertable('telemetry', 'data_timestamp', if_not_exists => TRUE, migrate_data => TRUE);
+    " || echo "Hypertable already exists or migration not needed"
+    
+    echo "Post-init script completed successfully!"
+---
+# Patroni Configuration ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-patroni-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+data:
+  # Config stored here for reference, actual config via SPILO_CONFIGURATION env var
+  patroni-info: |
+    Patroni is configured via SPILO_CONFIGURATION environment variable.
+    Cluster name: {{ .Release.Name }}-cluster
+    DCS: Kubernetes API (ConfigMaps)
+---
+# ServiceAccount for Patroni
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-patroni-sa
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+---
+# Role for Patroni (uses Kubernetes API as DCS)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-patroni-role
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+rules:
+  # Patroni needs to manage endpoints for leader election
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Patroni needs to read/update pods
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "patch"]
+  # Patroni needs to manage services
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Patroni needs configmaps for config storage
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+---
+# RoleBinding for Patroni
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-patroni-rolebinding
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: timescaledb
+    release: {{ .Release.Name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-patroni-sa
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ .Release.Name }}-patroni-role
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
+{{- end }}

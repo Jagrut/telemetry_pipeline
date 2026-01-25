@@ -1,0 +1,189 @@
+basePath: /api/v1
+definitions:
+  github_com_telemetry_service_pkg_api.ErrorResponse:
+    properties:
+      error:
+        type: string
+      message:
+        type: string
+    type: object
+  github_com_telemetry_service_pkg_api.GPUListResponse:
+    properties:
+      gpus:
+        items:
+          $ref: '#/definitions/github_com_telemetry_service_pkg_api.GPUResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/github_com_telemetry_service_pkg_api.PaginationMetadata'
+      total_gpu_count:
+        description: Total unique GPUs in system
+        type: integer
+    type: object
+  github_com_telemetry_service_pkg_api.GPUResponse:
+    properties:
+      device:
+        type: string
+      gpu_id:
+        type: string
+      hostname:
+        type: string
+      model_name:
+        type: string
+      uuid:
+        type: string
+    type: object
+  github_com_telemetry_service_pkg_api.HealthResponse:
+    properties:
+      message:
+        type: string
+      status:
+        type: string
+    type: object
+  github_com_telemetry_service_pkg_api.PaginationMetadata:
+    properties:
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total_count:
+        type: integer
+      total_pages:
+        type: integer
+    type: object
+  github_com_telemetry_service_pkg_api.TelemetryListResponse:
+    properties:
+      pagination:
+        $ref: '#/definitions/github_com_telemetry_service_pkg_api.PaginationMetadata'
+      telemetry:
+        items:
+          $ref: '#/definitions/github_com_telemetry_service_pkg_api.TelemetryResponse'
+        type: array
+    type: object
+  github_com_telemetry_service_pkg_api.TelemetryResponse:
+    properties:
+      container:
+        type: string
+      data_timestamp:
+        type: string
+      device:
+        type: string
+      gpu_id:
+        type: string
+      hostname:
+        type: string
+      id:
+        type: string
+      labels_raw:
+        type: string
+      metric_name:
+        type: string
+      model_name:
+        type: string
+      namespace:
+        type: string
+      pod:
+        type: string
+      processed_at:
+        type: string
+      row_number:
+        type: integer
+      uuid:
+        type: string
+      value:
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: API for accessing GPU telemetry data
+  title: GPU Telemetry API
+  version: "1.0"
+paths:
+  /api/v1/gpus:
+    get:
+      description: Get a paginated list of all GPUs for which telemetry data is available
+      parameters:
+      - default: 1
+        description: Page number (1-indexed)
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: Number of items per page
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_telemetry_service_pkg_api.GPUListResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_telemetry_service_pkg_api.ErrorResponse'
+      summary: List all GPUs
+      tags:
+      - gpus
+  /api/v1/gpus/{uuid}/telemetry:
+    get:
+      description: Get paginated telemetry entries for a specific GPU, ordered by
+        time
+      parameters:
+      - description: GPU UUID
+        in: path
+        name: uuid
+        required: true
+        type: string
+      - description: Start time (RFC3339 format)
+        in: query
+        name: start_time
+        type: string
+      - description: End time (RFC3339 format)
+        in: query
+        name: end_time
+        type: string
+      - default: 1
+        description: Page number (1-indexed)
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: 'Number of items per page (max: 50)'
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_telemetry_service_pkg_api.TelemetryListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_telemetry_service_pkg_api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_telemetry_service_pkg_api.ErrorResponse'
+      summary: Get telemetry for a GPU
+      tags:
+      - telemetry
+  /health:
+    get:
+      description: Check if the API is healthy
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_telemetry_service_pkg_api.HealthResponse'
+      summary: Health check
+      tags:
+      - health
+swagger: "2.0"

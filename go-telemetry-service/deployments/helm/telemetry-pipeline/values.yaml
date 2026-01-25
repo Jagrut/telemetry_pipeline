@@ -1,0 +1,126 @@
+# Default values for telemetry-pipeline
+
+queue:
+  name: telemetry-queue
+  replicas: 1
+  image:
+    repository: telemetry-queue
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 50051
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  config:
+    ackTimeout: "30s"
+    maxRetries: 3
+
+streamer:
+  name: telemetry-streamer
+  replicas: 2
+  image:
+    repository: telemetry-streamer
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+  resources:
+    limits:
+      cpu: 200m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    processInterval: "5s"  # For testing; use "5m" for production
+
+collector:
+  name: telemetry-collector
+  replicas: 2
+  image:
+    repository: telemetry-collector
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+  resources:
+    limits:
+      cpu: 300m
+      memory: 512Mi
+    requests:
+      cpu: 150m
+      memory: 256Mi
+  config:
+    batchSize: 10
+  # Horizontal Pod Autoscaler
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+api:
+  name: telemetry-api
+  replicas: 1
+  image:
+    repository: telemetry-api
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 8080
+    nodePort: 30080
+  resources:
+    limits:
+      cpu: 300m
+      memory: 256Mi
+    requests:
+      cpu: 150m
+      memory: 128Mi
+
+postgresql:
+  # Disabled - using custom TimescaleDB deployment instead
+  enabled: false
+
+# Custom TimescaleDB deployment (replaces Bitnami PostgreSQL subchart)
+timescaledb:
+  enabled: true
+  replicas: 3  # HA: 1 primary + 2 standbys
+  image:
+    repository: timescale/timescaledb
+    tag: latest-pg18
+    pullPolicy: IfNotPresent
+  auth:
+    username: telemetry
+    password: telemetry
+    database: telemetry
+    replicationUsername: replicator
+    replicationPassword: replicator123
+  replication:
+    enabled: false  # Set to true for HA with streaming replication
+  persistence:
+    size: 10Gi
+    storageClass: ""  # Use default storage class
+  resources:
+    limits:
+      cpu: "1"
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 512Mi
+  # Patroni configuration (production-grade HA) - REQUIRED
+  patroni:
+    enabled: true  # Patroni is the default and only supported HA method
+  # Pod anti-affinity for HA (when replicas > 1)
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app: timescaledb
+            topologyKey: kubernetes.io/hostname
