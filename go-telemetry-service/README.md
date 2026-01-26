@@ -43,6 +43,16 @@ flowchart TD
     DB -- Response: Telemetry Data --> API
 ```
 
+## Host Machine Recommendations
+
+Ensure your host has enough resources allocated to Docker. Multi-node clusters can consume 3–6 GB RAM and moderate CPU when idle; more under load.
+
+| Component     | Recommended                    | Notes                                                                 |
+|---------------|--------------------------------|-----------------------------------------------------------------------|
+| **CPU**       | 8 cores                      |  Control-plane demands more for etcd and API server. |
+| **RAM**       | 16 GB       |  16 GB+ avoids OOM and swapping. |
+| **Disk**      | 50+ GB free                    | SSD recommended for speed.  |
+
 ## ✨ Features
 
 ### Custom Message Queue
