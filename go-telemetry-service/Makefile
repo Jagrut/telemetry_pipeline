@@ -2,7 +2,14 @@
 
 # Variables
 GO_VERSION := 1.25.5
-GO_TAR := go$(GO_VERSION).linux-$(shell uname -m | sed 's/aarch64/arm64/;s/x86_64/amd64/').tar.gz
+
+# OS Detection (darwin for macOS, linux for Linux)
+OS := $(shell uname -s | tr '[:upper:]' '[:lower:]')
+# Architecture normalization (arm64 for Apple Silicon/aarch64, amd64 for x86_64)
+ARCH := $(shell uname -m | sed 's/aarch64/arm64/;s/x86_64/amd64/')
+
+# Go download URL (uses OS and ARCH)
+GO_TAR := go$(GO_VERSION).$(OS)-$(ARCH).tar.gz
 GO_URL := https://go.dev/dl/$(GO_TAR)
 GOPATH := $(HOME)/go
 GOBIN := $(GOPATH)/bin
@@ -60,6 +67,27 @@ setup: install-go install-tools deps proto
 # Check system requirements (minimal - just curl and tar)
 check-system:
 	@echo "🔍 Checking system requirements..."
+	@# Check for Windows (native or MINGW/MSYS/Cygwin)
+	@OS_CHECK=$$(uname -s); \
+	case "$$OS_CHECK" in \
+		MINGW*|MSYS*|CYGWIN*) \
+			echo "❌ Windows detected ($$OS_CHECK)"; \
+			echo ""; \
+			echo "   This Makefile requires Unix shell commands and is not compatible"; \
+			echo "   with native Windows. Please use one of these options:"; \
+			echo ""; \
+			echo "   1. WSL (Recommended): Install Windows Subsystem for Linux"; \
+			echo "      https://docs.microsoft.com/en-us/windows/wsl/install"; \
+			echo ""; \
+			echo "   2. Docker Desktop with WSL 2 backend"; \
+			echo "      https://docs.docker.com/desktop/windows/wsl/"; \
+			echo ""; \
+			exit 1; \
+			;; \
+		*) \
+			echo "✅ OS: $$OS_CHECK (supported)"; \
+			;; \
+	esac
 	@command -v curl >/dev/null 2>&1 || (echo "❌ curl not found. Please install curl first" && exit 1)
 	@command -v tar >/dev/null 2>&1 || (echo "❌ tar not found. Please install tar first" && exit 1)
 	@command -v unzip >/dev/null 2>&1 || (echo "❌ unzip not found. Please install unzip first" && exit 1)
@@ -140,20 +168,26 @@ install-protoc:
 	if [ "$$INSTALL_PROTOC" = "1" ]; then \
 		echo "📦 Installing protoc v$(PROTOC_VERSION) (pre-built binary)..."; \
 		ARCH=$$(uname -m | sed 's/aarch64/aarch_64/;s/x86_64/x86_64/'); \
-		PROTOC_URL="https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-linux-$$ARCH.zip"; \
+		PROTOC_OS=$$(uname -s | tr '[:upper:]' '[:lower:]'); \
+		if [ "$$PROTOC_OS" = "darwin" ]; then \
+			PROTOC_OS="osx"; \
+			if [ "$$ARCH" = "aarch_64" ]; then ARCH="aarch_64"; fi; \
+		fi; \
+		PROTOC_ZIP="protoc-$(PROTOC_VERSION)-$$PROTOC_OS-$$ARCH.zip"; \
+		PROTOC_URL="https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/$$PROTOC_ZIP"; \
 		cd /tmp && \
-		if ! curl -fSL --retry 3 --retry-delay 2 -o protoc-$(PROTOC_VERSION)-linux-$$ARCH.zip "$$PROTOC_URL"; then \
+		if ! curl -fSL --retry 3 --retry-delay 2 -o "$$PROTOC_ZIP" "$$PROTOC_URL"; then \
 			echo "❌ Failed to download protoc from $$PROTOC_URL"; \
 			echo "   Please check your internet connection and DNS resolution for github.com"; \
 			exit 1; \
 		fi && \
-		unzip -oq protoc-$(PROTOC_VERSION)-linux-$$ARCH.zip -d protoc && \
+		unzip -oq "$$PROTOC_ZIP" -d protoc && \
 		if [ "$$(id -u)" = "0" ]; then \
 			cp protoc/bin/protoc /usr/local/bin/ && chmod a+rx /usr/local/bin/protoc; \
 		else \
 			sudo cp protoc/bin/protoc /usr/local/bin/ && sudo chmod a+rx /usr/local/bin/protoc; \
 		fi && \
-		rm -rf protoc protoc-$(PROTOC_VERSION)-linux-$$ARCH.zip; \
+		rm -rf protoc "$$PROTOC_ZIP"; \
 		echo "✅ protoc v$(PROTOC_VERSION) installed"; \
 	fi
 
@@ -209,7 +243,8 @@ install-kind:
 	if [ "$$INSTALL_KIND" = "1" ]; then \
 		echo "📦 Installing KIND $(KIND_VERSION) (pre-built binary)..."; \
 		ARCH=$$(uname -m | sed 's/aarch64/arm64/;s/x86_64/amd64/'); \
-		KIND_URL="https://kind.sigs.k8s.io/dl/$(KIND_VERSION)/kind-linux-$$ARCH"; \
+		KIND_OS=$$(uname -s | tr '[:upper:]' '[:lower:]'); \
+		KIND_URL="https://kind.sigs.k8s.io/dl/$(KIND_VERSION)/kind-$$KIND_OS-$$ARCH"; \
 		if ! curl -fSL --retry 3 --retry-delay 2 -o $(GOBIN)/kind "$$KIND_URL"; then \
 			echo "❌ Failed to download KIND from $$KIND_URL"; \
 			echo "   Please check your internet connection and DNS resolution for kind.sigs.k8s.io"; \
@@ -246,7 +281,8 @@ install-kubectl:
 	if [ "$$INSTALL_KUBECTL" = "1" ]; then \
 		echo "📦 Installing kubectl $$TARGET_VERSION (pre-built binary)..."; \
 		ARCH=$$(uname -m | sed 's/aarch64/arm64/;s/x86_64/amd64/'); \
-		KUBECTL_URL="https://dl.k8s.io/release/$$TARGET_VERSION/bin/linux/$$ARCH/kubectl"; \
+		KUBECTL_OS=$$(uname -s | tr '[:upper:]' '[:lower:]'); \
+		KUBECTL_URL="https://dl.k8s.io/release/$$TARGET_VERSION/bin/$$KUBECTL_OS/$$ARCH/kubectl"; \
 		if ! curl -fSL --retry 3 --retry-delay 2 -o /tmp/kubectl "$$KUBECTL_URL"; then \
 			echo "❌ Failed to download kubectl from $$KUBECTL_URL"; \
 			echo "   Please check your internet connection and DNS resolution for dl.k8s.io"; \
@@ -256,7 +292,11 @@ install-kubectl:
 		if [ "$$(id -u)" = "0" ]; then \
 			install -m 0755 /tmp/kubectl /usr/local/bin/kubectl; \
 		else \
-			sudo install -o root -g root -m 0755 /tmp/kubectl /usr/local/bin/kubectl; \
+			if [ "$$(uname -s)" = "Darwin" ]; then \
+				sudo install -m 0755 /tmp/kubectl /usr/local/bin/kubectl; \
+			else \
+				sudo install -o root -g root -m 0755 /tmp/kubectl /usr/local/bin/kubectl; \
+			fi; \
 		fi && \
 		rm /tmp/kubectl; \
 		echo "✅ kubectl $$TARGET_VERSION installed"; \
@@ -294,17 +334,19 @@ install-helm:
 	if [ "$$INSTALL_HELM" = "1" ]; then \
 		echo "📦 Installing Helm $(HELM_VERSION) (pre-built binary)..."; \
 		ARCH=$$(uname -m | sed 's/aarch64/arm64/;s/x86_64/amd64/'); \
-		HELM_URL="https://get.helm.sh/helm-$(HELM_VERSION)-linux-$$ARCH.tar.gz"; \
+		HELM_OS=$$(uname -s | tr '[:upper:]' '[:lower:]'); \
+		HELM_TAR="helm-$(HELM_VERSION)-$$HELM_OS-$$ARCH.tar.gz"; \
+		HELM_URL="https://get.helm.sh/$$HELM_TAR"; \
 		cd /tmp && \
-		if ! curl -fSL --retry 3 --retry-delay 2 -o helm-$(HELM_VERSION)-linux-$$ARCH.tar.gz "$$HELM_URL"; then \
+		if ! curl -fSL --retry 3 --retry-delay 2 -o "$$HELM_TAR" "$$HELM_URL"; then \
 			echo "❌ Failed to download Helm from $$HELM_URL"; \
 			echo "   Please check your internet connection and DNS resolution for get.helm.sh"; \
 			exit 1; \
 		fi && \
-		tar -xzf helm-$(HELM_VERSION)-linux-$$ARCH.tar.gz && \
-		mv linux-$$ARCH/helm $(GOBIN)/helm && \
+		tar -xzf "$$HELM_TAR" && \
+		mv "$$HELM_OS-$$ARCH/helm" $(GOBIN)/helm && \
 		chmod +x $(GOBIN)/helm && \
-		rm -rf linux-$$ARCH helm-$(HELM_VERSION)-linux-$$ARCH.tar.gz; \
+		rm -rf "$$HELM_OS-$$ARCH" "$$HELM_TAR"; \
 		echo "✅ Helm $(HELM_VERSION) installed at $(GOBIN)/helm"; \
 	fi
 
@@ -1071,11 +1113,13 @@ clean-all: clean kind-delete
 help:
 	@echo "🚀 GPU Telemetry Pipeline - Makefile Commands"
 	@echo ""
-	@echo "📦 SETUP & INSTALLATION (OS-INDEPENDENT):"
+	@echo "📦 SETUP & INSTALLATION (CROSS-PLATFORM: macOS + Linux):"
 	@echo "  make setup                 - Complete setup (installs Go $(GO_VERSION), Helm, KIND, kubectl)"
 	@echo "  make install-go            - Install Go $(GO_VERSION) (pre-built binary)"
 	@echo "  make install-tools         - Install protoc, Helm, KIND, kubectl (pre-built binaries)"
 	@echo "  make check-system          - Check system requirements (only needs curl and tar)"
+	@echo "  Detected OS: $(OS), Arch: $(ARCH)"
+	@echo "  ⚠️  Windows users: Use WSL (Windows Subsystem for Linux)"
 	@echo ""
 	@echo "🔧 BUILD & GENERATE:"
 	@echo "  make proto                 - Generate protobuf code"
